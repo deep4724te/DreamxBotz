@@ -37,10 +37,10 @@ locks = defaultdict(asyncio.Lock)
 
 # ============ API CONFIGURATIONS ============
 SPIDY_API_KEY = "spidy_1wtzdn9wplo"
-SPIDY_API_URL = "https://poster-api.ispidy.com/v1/fetch"
+SPIDY_API_URL = "https://ispidy.com"
 
 FANART_API_KEY = "cfa9dc054d221b8d107f8411cd20b13f"
-FANART_API_URL = "https://webservice.fanart.tv/v3/movies"
+FANART_API_URL = "https://fanart.tv"
 
 OPENPOSTERDB_API_KEY = "t0-free-rpdb"
 OPENPOSTERDB_API_URL = "https://openposterdb.com"
@@ -129,18 +129,17 @@ async def fetch_cinemeta_ai_poster(query: str, is_series: bool = False, year: Op
         session = await get_session()
         m_type = "series" if is_series else "movie"
         encoded_query = urllib.parse.quote(query)
-        search_url = f"https://v3-cinemeta.strem.io/catalog/{m_type}/top/search={encoded_query}.json"
+        search_url = f"https://strem.io{m_type}/top/search={encoded_query}.json"
         async with session.get(search_url, timeout=10) as resp:
             if resp.status == 200:
                 data = await resp.json()
-                metas = data.get("metas", [])
+                metas = data.get("metas") or []
                 if not metas:
                     return None
                 
                 query_lower = query.lower().strip()
                 best_match = None
 
-                # 1. ਨਾਮ ਅਤੇ ਸਾਲ ਦੋਵੇਂ ਮੈਚ ਕਰੋ
                 for meta in metas:
                     m_name = meta.get("name", "").lower().strip()
                     m_year = str(meta.get("year", ""))
@@ -148,7 +147,6 @@ async def fetch_cinemeta_ai_poster(query: str, is_series: bool = False, year: Op
                         best_match = meta
                         break
                 
-                # 2. ਜੇ ਸਾਲ ਨਾ ਮਿਲੇ ਤਾਂ ਸਿਰਫ਼ ਪੂਰਾ ਨਾਮ ਮੈਚ ਕਰੋ
                 if not best_match and not year:
                     for meta in metas:
                         if meta.get("name", "").lower().strip() == query_lower:
@@ -172,15 +170,15 @@ async def fetch_fanart_landscape_poster(tmdb_id: str) -> Optional[str]:
         async with session.get(url, timeout=10) as resp:
             if resp.status == 200:
                 data = await resp.json()
-                backgrounds = data.get("moviebackground", [])
+                backgrounds = data.get("moviebackground") or []
                 if backgrounds and isinstance(backgrounds, list):
                     best = max(backgrounds, key=lambda x: int(x.get("likes", 0)))
                     landscape_url = best.get("url")
                     if landscape_url and landscape_url.startswith(('http://', 'https://')):
-                        logger.info(f"✅ Fanart.tv: Found landscape (likes: {best.get('likes')}) for TMDB ID {tmdb_id}")
+                        logger.info(f"Fanart.tv: Found landscape for TMDB ID {tmdb_id}")
                         return landscape_url
     except Exception as e:
-        logger.error(f"❌ Fanart.tv error: {e}")
+        logger.error(f"Fanart.tv error: {e}")
     return None
 
 async def fetch_openposterdb_landscape(tmdb_id: str) -> Optional[str]:
@@ -191,10 +189,10 @@ async def fetch_openposterdb_landscape(tmdb_id: str) -> Optional[str]:
         url = f"{OPENPOSTERDB_API_URL}/t0-free-rpdb/tmdb/backdrop-default/{tmdb_id}.jpg"
         async with session.get(url, timeout=10) as resp:
             if resp.status == 200:
-                logger.info(f"✅ OpenPosterDB: Found backdrop for TMDB ID {tmdb_id}")
+                logger.info(f"OpenPosterDB: Found backdrop for TMDB ID {tmdb_id}")
                 return url
     except Exception as e:
-        logger.error(f"❌ OpenPosterDB error: {e}")
+        logger.error(f"OpenPosterDB error: {e}")
     return None
 
 async def fetch_spidy_landscape_poster(query: str, is_series: bool = False, year: Optional[str] = None) -> Optional[str]:
@@ -206,7 +204,6 @@ async def fetch_spidy_landscape_poster(query: str, is_series: bool = False, year
         )
         clean_query = re.sub(r'\s+', ' ', clean_query).strip()
         
-        logger.info(f"🔍 Spidy query: '{clean_query}' (year={year})")
         params = {"api_key": SPIDY_API_KEY, "title": clean_query}
         if year and year != "N/A":
             params["year"] = str(year)
@@ -214,5 +211,11 @@ async def fetch_spidy_landscape_poster(query: str, is_series: bool = False, year
         async with session.get(SPIDY_API_URL, params=params, timeout=15) as resp:
             if resp.status == 200:
                 data = await resp.json()
-                results = data.get("results", [])
+                results = data.get("results") or []
                 if not results:
+                    return None
+                
+                query_lower = clean_query.lower()
+
+                for item in results:
+                    item_title = item.get("title", "").lower().strip()
